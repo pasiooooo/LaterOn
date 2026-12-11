@@ -30,8 +30,21 @@ function scheduler() {
       else setTimeout(run, 0);
     });
   } };
+  // A bulk yield races postTask against an ordinary timer. Freeze both arms;
+  // the bounded recovery timer itself is covered by quick-switcher-scheduling.
+  const timers = new Set();
+  state.bulkTimer = (callback, ms) => {
+    if (!state.suspended) return setTimeout(callback, ms);
+    const timer = { ms, run() { if (timers.delete(timer)) callback(); } };
+    timers.add(timer); return timer;
+  };
+  state.clearBulkTimer = timer => { if (!timers.delete(timer)) clearTimeout(timer); };
   state.suspend = () => { state.suspended = true; };
-  state.resume = () => { state.suspended = false; for (const run of state.held.splice(0)) setTimeout(run, 0); };
+  state.resume = () => {
+    state.suspended = false;
+    for (const run of state.held.splice(0)) setTimeout(run, 0);
+    for (const timer of timers) setTimeout(timer.run, timer.ms);
+  };
   state.holdVisible = () => {
     let release; state.gate = new Promise(resolve => { release = resolve; });
     const reached = new Promise(resolve => { state.reached = resolve; });
@@ -75,8 +88,11 @@ function worker() {
   };
   const context = vm.createContext({ indexedDB: new IDBFactory(), IDBKeyRange, chrome, URL, setTimeout, clearTimeout, console,
     scheduler: clock.api, LaterOnContentMessages: { broadcast() {} } });
-  for (const file of ['url-utils.js', 'quick-switcher-modes.js', 'quick-switcher-search.js', 'local-index.js', 'quick-switcher-background.js'])
-    vm.runInContext(read(file), context, { filename: file });
+  for (const file of ['url-utils.js', 'quick-switcher-modes.js', 'quick-switcher-search.js', 'local-index.js', 'quick-switcher-background.js']) {
+    if (file === 'quick-switcher-search.js') {
+      vm.compileFunction(read(file), ['setTimeout', 'clearTimeout'], { parsingContext: context, filename: file })(clock.bulkTimer, clock.clearBulkTimer);
+    } else vm.runInContext(read(file), context, { filename: file });
+  }
   // Live Reading builds are the buildAsync calls made by the worker itself;
   // persistent builds call it from local-index.js.
   const quick = context.LaterOnQuickSearch, buildAsync = quick.buildAsync;
@@ -115,6 +131,7 @@ const items = (w, edit) => w.store.laterOnItems.map(item => item.id === 'r0' ? {
   w.emit({ laterOnItems: [...w.store.laterOnItems, { id: 'r-new', title: 'Fresh save', url: FRESH, savedAt: 9000 }] });
   await until(() => w.clock.held.length > 0 && !!w.store[PENDING], 'The persistent rebuild starts and waits on a background turn');
   const background = w.clock.counts.background, visible = w.clock.counts['user-visible'], liveBuilds = w.builds.length;
+  await tick(50); // longer than the maintenance fallback; the rebuild must still be held
   const started = Date.now();
   const during = await within(w.search('Fresh save'), 1500, 'A foreground query waited for suspended background work');
   const elapsed = Date.now() - started;
