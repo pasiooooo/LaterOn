@@ -22,11 +22,11 @@ for (const proto of [fakeIndexedDB.IDBObjectStore.prototype, fakeIndexedDB.IDBIn
     return req;
   };
 }
-function host(factory, { slow = 0 } = {}) {
+function host(factory, pause) {
   const context = vm.createContext({ indexedDB: factory, IDBKeyRange, URL, setTimeout, clearTimeout, console });
   vm.runInContext(read('url-utils.js'), context);
   vm.runInContext(read('quick-switcher-search.js'), context);
-  if (slow) context.LaterOnQuickSearch.yieldTask = () => new Promise(resolve => setTimeout(resolve, slow));
+  if (pause) context.LaterOnQuickSearch.yieldTask = pause;
   vm.runInContext(read('local-index.js'), context);
   return context;
 }
@@ -112,26 +112,32 @@ function assertEquivalent(source, state, message) {
 
   // A newer generation published by another context during the read cannot
   // produce a mixed snapshot.
-  const slow = host(factory, { slow: 25 }), writer = host(factory);
+  let reachedBlock, resumeRead, turns = 0;
+  const paused = new Promise(resolve => { reachedBlock = resolve; });
+  const resume = new Promise(resolve => { resumeRead = resolve; });
+  const reader = host(factory, () => {
+    if (++turns === 2) { reachedBlock(); return resume; } // first block was read
+  }).LaterOnLocalIndex, writer = host(factory).LaterOnLocalIndex;
   const big = bookmarks(2000, 140, { label: 'Before' });
-  await writer.LaterOnLocalIndex.putBookmarkState(big);
-  let blocksSeen = 0;
-  const reading = slow.LaterOnLocalIndex.bookmarkSearchSource({ isCurrent: () => { blocksSeen++; return true; } });
-  while (blocksSeen < 2) await new Promise(resolve => setTimeout(resolve, 5));
+  await writer.putBookmarkState(big);
+  const reading = reader.bookmarkSearchSource();
+  await Promise.race([paused, reading.then(() => { throw Error('reader finished before the block boundary'); })]);
   const after = bookmarks(2000, 150, { label: 'After' });
-  assert.equal((await writer.LaterOnLocalIndex.putBookmarkState(after)).applied, true);
-  await writer.LaterOnLocalIndex.idle();
+  try {
+    assert.equal((await writer.putBookmarkState(after)).applied, true);
+    await writer.idle();
+  } finally { resumeRead(); }
   assert.equal(await reading, null, 'A read overlapping a new publication returns null instead of mixing generations');
-  const fresh = await slow.LaterOnLocalIndex.bookmarkSearchSource({ updatedAt: 150 });
+  const fresh = await reader.bookmarkSearchSource({ updatedAt: 150 });
   assertEquivalent(fresh, after, 'Re-read after publication');
   assert(fresh.nodes.filter(node => node.url).every(node => node.title.startsWith('After')));
 
   // Preview patches change covers only; the source remains the same snapshot.
   const patchedAt = 160;
-  const patched = await writer.LaterOnLocalIndex.patchBookmarkPreviews({ records: [{ id: 'p1', url: after.nodes.find(node => node.id === 'p1').url, image, description: 'New cover' }] },
+  const patched = await writer.patchBookmarkPreviews({ records: [{ id: 'p1', url: after.nodes.find(node => node.id === 'p1').url, image, description: 'New cover' }] },
     { updatedAt: patchedAt, baseUpdatedAt: 150, scopeId: null });
   assert(patched && patched.applied !== false && patched.updatedAt === patchedAt, 'The preview patch applies to the published snapshot');
-  const afterPatch = await slow.LaterOnLocalIndex.bookmarkSearchSource({ updatedAt: patchedAt });
+  const afterPatch = await reader.bookmarkSearchSource({ updatedAt: patchedAt });
   assert(afterPatch, 'The source is available at the patched revision');
   assertEquivalent(afterPatch, after, 'Source after a preview patch');
 
