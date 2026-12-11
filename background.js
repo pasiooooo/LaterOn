@@ -917,9 +917,12 @@ async function askFolderThenSave({ tabs, source = "shortcut", activeTab = null, 
   // 首次注入可能正撞上页面跳转，短暂等一下再重试一次；共享 UI 会先移除旧宿主，
   // 因此即使第一次稍后恢复，页面上最终也只会保留一个浮层。
   const pickerPayload = { tabs: targets, projectId: null, savedCount };
-  let shown = await showPickerOverlay(activeTab, pickerPayload);
+  const attempt = showPickerOverlay(activeTab, pickerPayload);
+  const firstRun = pickerRunByTab.get(activeTab?.id);
+  let shown = await attempt;
   if (!shown && activeTab?.id && isWebUrl(activeTab.url)) {
     await new Promise((resolve) => setTimeout(resolve, 180));
+    if (pickerRunByTab.get(activeTab.id) !== firstRun) return { ok: false, pending: false, tabCount: targets.length };
     shown = await showPickerOverlay(activeTab, pickerPayload);
   }
   if (!shown) {
@@ -1173,7 +1176,7 @@ function pickerSaveContext(tabs, items, projects, english = false) {
 
 async function showPickerOverlay(tab, payload) {
   if (!tab?.id || !isWebUrl(tab.url)) return false;
-  const runId = (pickerRunByTab.get(tab.id) || 0) + 1;
+  const runId = Math.max(Date.now(), (pickerRunByTab.get(tab.id) || 0) + 1);
   pickerRunByTab.set(tab.id, runId);
   try {
     const stored = await chrome.storage.local.get([PROJECTS_KEY, STORAGE_KEY, SETTINGS_KEY, COVERS_KEY]);
@@ -1223,23 +1226,17 @@ async function showPickerOverlay(tab, payload) {
       folders,
       pages: context.pages
     };
-    // 配置节点与 UI 并行注入；封装监听配置就绪，消除到达顺序的影响。
+    // Both injections share one slot in the extension’s isolated world.
     const [payloadInjected, uiInjected] = await Promise.all([
       withTimeout(
         chrome.scripting.executeScript({
           target: { tabId: tab.id },
           func: (value, id) => {
-            const previous = Number(globalThis.__laterOnPickerRunId || 0);
-            if (previous > id) return;
-            globalThis.__laterOnPickerRunId = id;
-            const nodeId = "lateron-picker-payload-data";
-            document.getElementById(nodeId)?.remove();
-            const node = document.createElement("script");
-            node.id = nodeId;
-            node.type = "application/json";
-            node.textContent = JSON.stringify(value);
-            document.documentElement.appendChild(node);
-            document.dispatchEvent(new CustomEvent("lateron-picker-payload-ready"));
+            const slot = window.__laterOnPickerDelivery ||= {};
+            if (slot.id > id) return;
+            slot.id = id;
+            slot.payload = value;
+            slot.consume?.();
           },
           args: [pickerPayload, runId]
         }),
@@ -1271,7 +1268,7 @@ async function showPickerOverlay(tab, payload) {
       PICKER_VERIFY_TIMEOUT_MS,
       null
     );
-    return Array.isArray(verified) && verified.some((entry) => entry?.result === true);
+    return pickerRunByTab.get(tab.id) === runId && Array.isArray(verified) && verified.some((entry) => entry?.result === true);
   } catch {
     // 页面受保护 / 权限不足 / 标签已关闭：返回失败，不创建其它形态的选择窗口。
     return false;

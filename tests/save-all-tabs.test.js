@@ -123,7 +123,7 @@ const chrome = {
     executeScript(options) {
       const tabId = options.target?.tabId;
       // 注入「选择项目」浮层：记下这次注入的内容（相当于用户在网页里看到了浮层）。
-      if (typeof options.func === "function" && String(options.func).includes("lateron-picker-payload-data")) {
+      if (typeof options.func === "function" && Array.isArray(options.args?.[0]?.folders)) {
         pendingOverlayPayload = options.args?.[0];
         return Promise.resolve([{ result: undefined }]);
       }

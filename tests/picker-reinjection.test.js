@@ -5,24 +5,13 @@ const vm = require("vm");
 
 const source = fs.readFileSync(path.resolve(__dirname, "..", "content-folder-picker.js"), "utf8");
 const opened = [];
-let payload = null;
+const delivery = {};
 
 const context = vm.createContext({
   window: {
+    __laterOnPickerDelivery: delivery,
     openFolderPicker(options) {
       opened.push(options);
-    }
-  },
-  document: {
-    addEventListener() {},
-    removeEventListener() {},
-    getElementById(id) {
-      if (id !== "lateron-picker-payload-data" || !payload) return null;
-      const node = {
-        textContent: JSON.stringify(payload),
-        remove() { payload = null; }
-      };
-      return node;
     }
   },
   chrome: {
@@ -32,10 +21,10 @@ const context = vm.createContext({
   }
 });
 
-payload = { theme: "light", selected: "first", folders: [], pages: [] };
+delivery.payload = { theme: "light", selected: "first", folders: [], pages: [] };
 vm.runInContext(source, context, { filename: "content-folder-picker.js" });
 
-payload = { theme: "dark", selected: "second", folders: [], pages: [] };
+delivery.payload = { theme: "dark", selected: "second", folders: [], pages: [] };
 assert.doesNotThrow(
   () => vm.runInContext(source, context, { filename: "content-folder-picker.js" }),
   "同一个网页第二次注入项目选择脚本不应重复声明顶层变量"

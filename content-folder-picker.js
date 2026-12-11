@@ -53,28 +53,14 @@ function showFolderPickerOverlay(payload) {
   });
 }
 
-  // 后台把配置放进一个一次性 JSON 节点再执行本文件：从这里读出 payload。
-  // 配置和本文件可能并行注入，所以既检查现有节点，也监听后台发出的就绪事件。
-  const consumePickerPayload = () => {
-    const node = document.getElementById("lateron-picker-payload-data");
-    let payload = null;
-    try { payload = JSON.parse(node?.textContent || "null"); } catch {}
-    node?.remove();
-    if (!payload) return false;
-    cleanupPayloadListener();
-    showFolderPickerOverlay(payload);
-    return true;
-  };
-
-  const onPayloadReady = () => consumePickerPayload();
-  const cleanupPayloadListener = () => {
-    document.removeEventListener("lateron-picker-payload-ready", onPayloadReady);
-    if (window.__laterOnPickerPayloadCleanup === cleanupPayloadListener) delete window.__laterOnPickerPayloadCleanup;
-  };
-
-  // 预览页会直接调用这个入口；重复注入时覆盖同名属性是安全的。
+  // Either injection can arrive first. Keep the consumer installed so a later
+  // request still opens; clearing the slot prevents duplicate opens on reinjection.
   window.showFolderPickerOverlay = showFolderPickerOverlay;
-  window.__laterOnPickerPayloadCleanup = cleanupPayloadListener;
-  document.addEventListener("lateron-picker-payload-ready", onPayloadReady, { once: true });
-  consumePickerPayload();
+  const slot = window.__laterOnPickerDelivery ||= {};
+  slot.consume = () => {
+    const payload = slot.payload;
+    delete slot.payload;
+    if (payload) showFolderPickerOverlay(payload);
+  };
+  slot.consume();
 })();

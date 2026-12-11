@@ -91,7 +91,7 @@ const chrome = {
     insertCSS: async () => {},
     executeScript(options) {
       const tabId = options.target?.tabId;
-      if (typeof options.func === "function" && String(options.func).includes("lateron-picker-payload-data")) {
+      if (typeof options.func === "function" && Array.isArray(options.args?.[0]?.folders)) {
         if (hangPickerPayloadInjection) return new Promise(() => {});
         pendingOverlayPayload = options.args?.[0];
         return Promise.resolve([{ result: undefined }]);
