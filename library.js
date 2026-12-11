@@ -860,9 +860,11 @@ function orderScope() {
 // 没排过的新收藏（比如刚存的）接在后面，新的在前。
 function scopeOrder(scopedItems) {
   const saved = Array.isArray(orders[orderScope()]) ? orders[orderScope()] : [];
-  const known = saved.filter((id) => scopedItems.some((item) => item.id === id));
+  const live = new Set(scopedItems.map(item => item.id));
+  const known = saved.filter(id => live.has(id));
+  const placed = new Set(known);
   const rest = scopedItems
-    .filter((item) => !known.includes(item.id))
+    .filter((item) => !placed.has(item.id))
     .sort((a, b) => b.savedAt - a.savedAt)
     .map((item) => item.id);
   return [...known, ...rest];
@@ -971,18 +973,18 @@ function matchesReadFilter(item) {
 // 那些收藏在「全部项目」的卡片视图里照样看得到，只是不再单独成一类。
 // 顶部「未读 / 已读」筛选照样生效——只影响每组里算进来的篇数和封面。
 function boardGroups() {
-  const groups = projects.filter((project) => !!project.archived === (activeProject === "archive")).map((project) => ({
-    id: project.id,
-    name: project.name,
-    note: project.note || "",
-    cover: project.cover || "",
-    // 用户在图板设置里自己挑的封面组合（收藏 id，按顺序，最多 3 个）。
-    pick: Array.isArray(project.coverPick) ? project.coverPick : [],
-    items: items.filter((item) => item.projectId === project.id && matchesReadFilter(item)),
-    // 这个项目里的全部收藏（不管筛选）。只给「自己挑的封面」用：
-    // 那是用户明确指定的门面，不该因为切一下未读/已读就换一张脸。
-    own: items.filter((item) => item.projectId === project.id)
-  }));
+  const members = new Map();
+  for (const item of items) {
+    const id = item.projectId;
+    if (!members.has(id)) members.set(id, []);
+    members.get(id).push(item);
+  }
+  const groups = projects.filter(project => !!project.archived === (activeProject === "archive")).map(project => {
+    // Picked covers use all members, even when the reading filter hides one.
+    const own = members.get(project.id) || [];
+    return { id: project.id, name: project.name, note: project.note || "", cover: project.cover || "",
+      pick: Array.isArray(project.coverPick) ? project.coverPick : [], items: own.filter(matchesReadFilter), own };
+  });
   // 按存下来的图板顺序排（拖过就有顺序，没拖过就是项目的创建顺序）。
   const byId = new Map(groups.map((group) => [group.id, group]));
   const ordered = [];
@@ -990,7 +992,8 @@ function boardGroups() {
     const group = byId.get(id);
     if (group) ordered.push(group);
   }
-  for (const group of groups) if (!ordered.includes(group)) ordered.push(group);
+  const placed = new Set(ordered);
+  for (const group of groups) if (!placed.has(group)) ordered.push(group);
   // 真正的空项目也要显示：这里叫“全部项目”，而且用户刚从末尾加号创建的项目
   // 返回首页后必须找得到。只有“本来有内容、但当前阅读筛选下一篇都不剩”的项目才隐藏。
   // 注意：搜索时根本不会走到这里——有搜索词时视图直接切到卡片列表（见 isBoardView），
@@ -1006,9 +1009,6 @@ function renderBoards() {
   const groups = boardGroups();
   const total = groups.reduce((sum, group) => sum + group.items.length, 0);
   const unfinished = groups.reduce((sum, group) => sum + group.items.filter((item) => item.status !== "done").length, 0);
-  // 没归到项目里的收藏不占图板，但得让人知道还有这么多没归位，
-  // 否则顶上的篇数和卡片视图对不上，会以为收藏丢了。
-  const loose = items.filter((item) => !item.projectId && matchesReadFilter(item)).length;
   // 「全部项目」是项目总览，不把未归类收藏伪装成一个项目统计；
   // 待整理数量只在左侧待整理入口显示。
   countText.textContent = tr("boardCount", { groups: groups.length, total, unfinished });
