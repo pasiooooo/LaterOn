@@ -1481,65 +1481,11 @@ function setText(element, value) {
   if (element.textContent !== next) element.textContent = next;
 }
 
-// ── 编辑收藏的标题 / 摘要 ──────────────────────────────────
-// 没抓到摘要时存的就是「暂无摘要」这几个字，编辑时要把占位当成「空」显示给用户。
-const NO_SUMMARY = "暂无摘要";
 const IS_EMPTY_SUMMARY = /^\s*(暂无摘要|No summary)?\s*$/i;
-// 自动抓取难免有偏差（标题带站名、摘要抓成导航文字），所以允许用户自己改。
-// 改过的会被标记为 titleEdited / descriptionEdited，
-// 之后再次收藏同一网址时，后台不会再拿自动抓取的结果覆盖掉用户手写的版本。
-async function editItem(item) {
-  const result = await LaterOnDialog.prompt({
-    title: tr("editItem"),
-    message: IS_EMPTY_SUMMARY.test(item.description) ? tr("missingSummaryHint") : "",
-    // 封面：可以自己上传一张本地图片（自动压缩后保存），也可以移除，显示回 Logo 占位。
-    cover: { name: "cover", label: tr("cover"), value: resolveImage(item) },
-    fields: [
-      { name: "title", label: tr("title"), value: item.title, maxLength: 200 },
-      {
-        name: "description",
-        label: tr("summary"),
-        value: IS_EMPTY_SUMMARY.test(item.description) ? "" : item.description,
-        placeholder: tr("summaryPlaceholder"),
-        multiline: true,
-        maxLength: 500
-      }
-    ],
-    confirmText: tr("save")
-  });
-  if (!result?.ok) return;
 
-  const values = result.values || {};
-  const patch = {};
-  const nextTitle = (values.title ?? item.title).trim();
-  const nextDescription = (values.description ?? item.description).trim();
-  if (nextTitle && nextTitle !== item.title) {
-    patch.title = nextTitle;
-    patch.titleEdited = true;
-  }
-  const finalDescription = nextDescription || NO_SUMMARY;
-  if (finalDescription !== item.description) {
-    patch.description = finalDescription;
-    patch.descriptionEdited = true;
-  }
-  // 封面：值是 data URL（用户上传的图）或 ""（移除）。和原来不一样才写，
-  // 没动过时 values.cover 就等于传进去的旧值，不会触发无谓的写入。
-  // 本体（base64 大图）放进单独的 COVERS_KEY，收藏条目里只记一个 local://<id> 的指针，
-  // 这样收藏列表始终是纯文字小数据，页面打开才不会被拖慢。
-  const originalCover = resolveImage(item);
-  if (typeof values.cover === "string" && values.cover !== originalCover) {
-    if (values.cover) {
-      if (!await saveCovers({ ...covers, [item.id]: values.cover })) return;
-      patch.image = `local://${item.id}`;
-    } else {
-      const nextCovers = { ...covers };
-      delete nextCovers[item.id];
-      if (!await saveCovers(nextCovers)) return;
-      patch.image = "";
-    }
-    // 记一笔：这是用户自己定的封面，之后再收藏同一网址时别用自动抓取的把它盖掉。
-    patch.imageEdited = true;
-  }
+async function editItem(item) {
+  const patch = await LaterOnDialog.readingItemPatch(item, { tr, resolveImage, getCovers: () => covers, saveCovers });
+  if (!patch) return;
   if (!Object.keys(patch).length) { showToast(tr("noChanges")); return; }
   if (!await updateItem(item.id, patch)) return;
   // 立刻重画一次：存储的变更广播不一定会回到自己这个页面，靠它会显得「改了没反应」。

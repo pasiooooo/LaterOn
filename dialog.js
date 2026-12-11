@@ -626,7 +626,40 @@
     }));
   }
 
+  // Reading and the side panel edit the same stored record. The cover bytes
+  // must be saved before either page commits a local:// pointer to them.
+  async function readingItemPatch(item, { tr, resolveImage, getCovers, saveCovers }) {
+    const empty = /^\s*(暂无摘要|No summary)?\s*$/i.test(item.description);
+    const result = await window.LaterOnDialog.prompt({
+      title: tr("editItem"), message: empty ? tr("missingSummaryHint") : "",
+      cover: { name: "cover", label: tr("cover"), value: resolveImage(item) },
+      fields: [
+        { name: "title", label: tr("title"), value: item.title, maxLength: 200 },
+        { name: "description", label: tr("summary"), value: empty ? "" : item.description,
+          placeholder: tr("summaryPlaceholder"), multiline: true, maxLength: 500 }
+      ],
+      confirmText: tr("save")
+    });
+    if (!result?.ok) return null;
+    const values = result.values || {}, patch = {};
+    const title = (values.title ?? item.title).trim();
+    const description = (values.description ?? item.description).trim() || "暂无摘要";
+    if (title && title !== item.title) { patch.title = title; patch.titleEdited = true; }
+    if (description !== item.description) { patch.description = description; patch.descriptionEdited = true; }
+    if (typeof values.cover === "string" && values.cover !== resolveImage(item)) {
+      // The dialog may have stayed open while another cover changed.
+      const next = { ...getCovers() };
+      if (values.cover) next[item.id] = values.cover;
+      else delete next[item.id];
+      if (!await saveCovers(next)) return null;
+      patch.image = values.cover ? `local://${item.id}` : "";
+      patch.imageEdited = true;
+    }
+    return patch;
+  }
+
   window.LaterOnDialog = {
+    readingItemPatch,
     confirm: (input) => open(normalize(input, { tone: "question" })),
     alert: (input) => open(normalize(input, { tone: "info", cancelable: false, confirmText: t("gotIt") })),
     // 带输入框的弹窗。返回 { ok, values }：ok 表示点了确认，values 是 { 字段名: 内容 }。

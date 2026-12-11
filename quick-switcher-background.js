@@ -449,18 +449,6 @@
     return LaterOnQuickSearch.build({ bookmarks: { enabled: true, scopeId: current.bookmarkConfig.scopeId || null,
       nodes: pages, folders: [...byId.values()].filter(node => !node.url) }, bookmarkConfig: current.bookmarkConfig });
   }
-  async function inScope(node, scopeId, memo) {
-    if (!scopeId) return true;
-    const chain = [];
-    for (let current = node, seen = new Set(); current && !seen.has(current.id); ) {
-      if (current.id === scopeId) { chain.forEach(id => memo.set(id, true)); return true; }
-      if (memo.has(current.id)) { const value = memo.get(current.id); chain.forEach(id => memo.set(id, value)); return value; }
-      seen.add(current.id); chain.push(current.id);
-      current = current.parentId ? (await chrome.bookmarks.get(current.parentId))[0] : null;
-    }
-    chain.forEach(id => memo.set(id, false));
-    return false;
-  }
   // Native bookmarks answer before any index exists, or while a bookmark
   // change awaits indexing. Scope and permission are checked live.
   async function nativeEntries(query, current, bootstrap = false) {

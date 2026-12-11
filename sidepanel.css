@@ -124,9 +124,8 @@ main { padding:var(--panel-main-top) var(--panel-gutter) var(--panel-bottom); }
 /* 骨架屏在场时，真界面整块不占位（等真内容画出来再露面）。 */
 body.booting #appBody { display:none; }
 
-#bootSkeleton { display:grid; gap:10px; }
 /* 一块灰色占位：底子用 --cover-bg，上面跑一道用 --card 做的扫光。 */
-.sk { position:relative; overflow:hidden; background:var(--cover-bg); border-radius:8px; }
+.sk { position:relative; overflow:hidden; background:var(--cover-bg); }
 .sk::after {
   content:""; position:absolute; inset:0;
   background:linear-gradient(90deg, transparent 0%, var(--card) 48%, transparent 92%);
@@ -135,29 +134,9 @@ body.booting #appBody { display:none; }
 }
 @keyframes skShimmer { to { transform:translateX(100%); } }
 
-/* ③ 全部 / 未读 / 已读 + 右侧篇数 */
-.skel-filters { display:flex; align-items:center; gap:3px; margin:12px 1px 9px; }
-.sk-pill { width:40px; height:22px; border-radius:99px; }
-.sk-count { width:30px; height:10px; margin-left:auto; border-radius:5px; }
-/* ④ 项目横条 */
-.skel-chips { display:flex; gap:5px; margin:0 0 10px; }
-.sk-chip { height:26px; border-radius:8px; }
-/* ⑤ 收藏卡片（跟真卡片一样：左边 92px 封面，右边几行文字） */
-.skel-list { display:grid; gap:8px; }
-.skel-item { display:grid; grid-template-columns:92px minmax(0,1fr); overflow:hidden; border:1px solid var(--line); border-radius:12px; background:var(--card); }
-.sk-thumb { width:92px; height:92px; border-radius:0; }
-.skel-copy { display:grid; gap:6px; align-content:center; padding:11px 16px; }
-
-/* 灰条：默认高度是标题行，.xs 用在来源 / 摘要那种小字行。 */
-.sk-line { height:11px; border-radius:5px; }
-.sk-line.xs { height:8px; }
-.sk-line.w90 { width:90%; } .sk-line.w88 { width:88%; } .sk-line.w85 { width:85%; } .sk-line.w84 { width:84%; }
-.sk-line.w82 { width:82%; } .sk-line.w80 { width:80%; } .sk-line.w75 { width:75%; } .sk-line.w72 { width:72%; }
-.sk-line.w70 { width:70%; } .sk-line.w66 { width:66%; } .sk-line.w62 { width:62%; } .sk-line.w60 { width:60%; }
-.sk-line.w58 { width:58%; } .sk-line.w55 { width:55%; } .sk-line.w50 { width:50%; } .sk-line.w48 { width:48%; }
-.sk-line.w45 { width:45%; } .sk-line.w40 { width:40%; } .sk-line.w38 { width:38%; } .sk-line.w35 { width:35%; }
-.sk-line.w32 { width:32%; } .sk-line.w30 { width:30%; }
-.sk-chip.w60 { width:60px; } .sk-chip.w80 { width:80px; } .sk-chip.w50 { width:50px; }
+/* Skeleton geometry is already needed inline for first paint. */
+.skel-item { border:1px solid var(--line); background:var(--card); }
+.sk-line.w84 { width:84%; }
 
 /* 「正在打开…」提示条：只有等超过 1.2 秒才显示（快的时候界面保持干净），
    顺便带上实时秒数和久等时的建议；真内容画出来由 JS 移除。 */
