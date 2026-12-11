@@ -1,0 +1,8 @@
+# The release ZIP embeds these bytes. The worker byte budget and preloaded
+# Quick Switcher CSS must also agree with the Git blobs on Windows.
+/*.js text eol=lf
+/*.css text eol=lf
+/*.html text eol=lf
+/manifest.json text eol=lf
+/_locales/*/messages.json text eol=lf
+/LICENSE text eol=lf
